@@ -1,0 +1,7 @@
+# Local editor / assistant settings – not part of the app
+.claude/
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store

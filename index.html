@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Workout Timer</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-view="timer" aria-selected="true">Workout</button>
+    <button role="tab" class="tab" data-view="stopwatch" aria-selected="false">Stopwatch</button>
+    <button role="tab" class="tab" data-view="stretch" aria-selected="false">Stretch</button>
+    <button id="soundBtn" class="icon-btn" aria-label="Sound settings" title="Sounds">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor"/>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+      </svg>
+    </button>
+  </nav>
+
+  <main>
+    <!-- ============ WORKOUT TIMER ============ -->
+    <section id="timer" class="view active">
+      <div id="setup">
+        <div class="setting time-row" data-key="prepare" data-label="Prepare" data-min="0" data-max="5999" style="--c: var(--prepare)"></div>
+        <div class="setting time-row" data-key="work" data-label="Work" data-min="1" data-max="5999" style="--c: var(--work)"></div>
+        <div class="setting time-row" data-key="rest" data-label="Rest" data-min="0" data-max="5999" style="--c: var(--rest)"></div>
+
+        <div class="setting" data-key="rounds" data-min="1" data-max="99" style="--c: var(--done)">
+          <span class="label">Rounds</span>
+          <div class="stepper" data-unit="1">
+            <button class="minus" aria-label="Fewer rounds">−</button>
+            <output></output>
+            <button class="plus" aria-label="More rounds">+</button>
+          </div>
+        </div>
+
+        <p class="summary">Total workout: <strong id="total">--:--</strong></p>
+        <button id="start" class="primary big">Start</button>
+      </div>
+
+      <div id="run" hidden>
+        <div class="phase" id="phase">Get Ready</div>
+        <div class="ring">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+            <circle class="bar" id="bar" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+          </svg>
+          <div class="time" id="time">00:00</div>
+        </div>
+        <div class="round" id="round">Round 1 / 1</div>
+        <div class="controls">
+          <button id="stop">Stop</button>
+          <button id="pause" class="primary">Pause</button>
+          <button id="skip">Skip</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STOPWATCH ============ -->
+    <section id="stopwatch" class="view">
+      <div class="sw-time" id="swTime">00:00.00</div>
+      <div class="controls">
+        <button id="swLap" disabled>Lap</button>
+        <button id="swStart" class="primary">Start</button>
+      </div>
+      <ol id="laps"></ol>
+    </section>
+
+    <!-- ============ STRETCHING ============ -->
+    <section id="stretch" class="view">
+      <div id="stSetup" class="st-setup">
+        <div class="setting" style="--c: var(--rest)">
+          <span class="label">Count to</span>
+          <div class="stepper">
+            <button class="minus" id="stMinus" aria-label="Count one less">−</button>
+            <output id="stCount">15</output>
+            <button class="plus" id="stPlus" aria-label="Count one more">+</button>
+          </div>
+        </div>
+        <div class="seg quick" role="group" aria-label="Quick count">
+          <button type="button" data-count="5">5</button>
+          <button type="button" data-count="10">10</button>
+          <button type="button" data-count="15">15</button>
+          <button type="button" data-count="20">20</button>
+          <button type="button" data-count="30">30</button>
+        </div>
+
+        <div class="setting" style="--c: var(--done)">
+          <span class="label">Rounds</span>
+          <div class="stepper">
+            <button class="minus" id="stRMinus" aria-label="One less round">−</button>
+            <output id="stRounds">1</output>
+            <button class="plus" id="stRPlus" aria-label="One more round">+</button>
+          </div>
+        </div>
+        <div class="setting" id="stBreakRow" style="--c: var(--accent)">
+          <span class="label">Break<small>between rounds</small></span>
+          <div class="stepper">
+            <button class="minus" id="stBMinus" aria-label="One second less break">−</button>
+            <output id="stBreak">5s</output>
+            <button class="plus" id="stBPlus" aria-label="One second more break">+</button>
+          </div>
+        </div>
+
+        <div class="setting col" style="--c: var(--prepare)">
+          <span class="label">Pace</span>
+          <div class="seg pace" role="radiogroup" aria-label="Counting pace">
+            <label><input type="radio" name="pace" value="slow"><span>Slow<small>2 s / count</small></span></label>
+            <label><input type="radio" name="pace" value="medium"><span>Medium<small>1 s / count</small></span></label>
+            <label><input type="radio" name="pace" value="fast"><span>Fast<small>0.7 s / count</small></span></label>
+          </div>
+        </div>
+
+        <div class="setting" style="--c: var(--accent)">
+          <label class="toggle">
+            <span><b>Voice counting</b><small>Voice counts out loud: 1, 2, 3…</small></span>
+            <input type="checkbox" id="stVoice" role="switch">
+          </label>
+        </div>
+
+        <p class="summary">Total time: <strong id="stTotal">--</strong></p>
+        <button id="stStart" class="primary big">Start</button>
+      </div>
+
+      <div id="stRun" hidden>
+        <div class="phase" id="stPhase">Get Ready</div>
+        <div class="ring">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+            <circle class="bar" id="stBar" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+          </svg>
+          <div class="time count" id="stNum">–</div>
+        </div>
+        <div class="round" id="stOf">of 15</div>
+        <div class="st-round" id="stRound" hidden>Round 1 / 1</div>
+        <div class="controls">
+          <button id="stStop">Stop</button>
+          <button id="stPause" class="primary">Pause</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ SOUND SETTINGS ============ -->
+  <dialog id="sounds" aria-labelledby="soundsTitle">
+    <form method="dialog" class="sheet">
+      <header>
+        <h2 id="soundsTitle">Sounds</h2>
+        <button class="close" value="close" aria-label="Close">✕</button>
+      </header>
+
+      <section class="group" id="grpMusic">
+        <label class="toggle">
+          <span><b>Background music</b><small>Plays while the workout, stopwatch or stretch is running</small></span>
+          <input type="checkbox" id="optMusic" role="switch">
+        </label>
+        <div class="sub">
+          <div class="tracks" id="trackList" role="radiogroup" aria-label="Music track"></div>
+          <div class="custom-row" id="customRow">
+            <button type="button" class="chip-btn" id="chooseFiles">Choose music files…</button>
+            <span id="customInfo">No files chosen</span>
+            <input type="file" id="musicFiles" accept="audio/*" multiple hidden>
+          </div>
+          <label class="range">
+            <span>Volume</span>
+            <input type="range" id="musicVol" min="0" max="1" step="0.05">
+          </label>
+          <button type="button" class="wide-btn" id="previewMusic">▶ Preview music</button>
+        </div>
+      </section>
+
+      <section class="group" id="grpVoice">
+        <label class="toggle">
+          <span><b>Voice coach</b><small>Announces rounds, work, rest, countdown</small></span>
+          <input type="checkbox" id="optVoice" role="switch">
+        </label>
+        <div class="sub">
+          <label class="toggle">
+            <span><b>Motivational shouts</b><small>“Come on!”, “Keep going!”, “You're doing great!” during work</small></span>
+            <input type="checkbox" id="optShouts" role="switch">
+          </label>
+          <label class="select">
+            <span>Voice</span>
+            <select id="voiceSelect"><option value="">System default</option></select>
+          </label>
+          <button type="button" class="wide-btn" id="testVoice">▶ Test voice</button>
+        </div>
+      </section>
+
+      <section class="group" id="grpTick">
+        <label class="toggle">
+          <span><b>Ticking sound</b><small>A tick every second, like a clock</small></span>
+          <input type="checkbox" id="optTick" role="switch">
+        </label>
+      </section>
+
+      <section class="group" id="grpInterval">
+        <label class="toggle">
+          <span><b>Interval sound</b><small>Plays when work or rest starts, and 3-2-1</small></span>
+          <input type="checkbox" id="optInterval" role="switch">
+        </label>
+        <div class="sub">
+          <div class="seg" role="radiogroup" aria-label="Interval sound type">
+            <label><input type="radio" name="istyle" value="beep"><span>Beep</span></label>
+            <label><input type="radio" name="istyle" value="bell"><span>Bell</span></label>
+            <label><input type="radio" name="istyle" value="boxing"><span>Boxing bell</span></label>
+            <label><input type="radio" name="istyle" value="whistle"><span>Whistle</span></label>
+            <label><input type="radio" name="istyle" value="buzzer"><span>Buzzer</span></label>
+          </div>
+        </div>
+      </section>
+    </form>
+  </dialog>
+
+  <script src="audio.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
