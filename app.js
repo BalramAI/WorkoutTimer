@@ -30,8 +30,19 @@ $$('.tab').forEach((tab) => {
       t.setAttribute('aria-selected', String(on));
     });
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === tab.dataset.view));
+    $('#viewTitle').textContent = tab.querySelector('span').textContent;
   });
 });
+
+/** Small message that slides up above the tab bar for a moment. */
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
 
 // Browsers only allow audio after a user gesture.
 document.addEventListener('pointerdown', () => AudioEngine.unlock(), { passive: true });
@@ -112,7 +123,7 @@ function intervalCue(kind) {
 let previewing = false;
 
 function musicWanted() {
-  return sound.music && (previewing || timerState === 'running' || sw.running || stActive());
+  return sound.music && (previewing || timerState === 'running' || sw.running || stActive() || rtActive());
 }
 function syncMusic() {
   if (musicWanted()) AudioEngine.music.play(sound.track);
@@ -241,7 +252,7 @@ async function keepScreenOn() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* ignore */ }
 }
 function releaseScreen() {
-  if (timerState === 'running' || stActive()) return;   // something still needs it
+  if (timerState === 'running' || stActive() || rtActive()) return;   // something still needs it
   try { wakeLock?.release(); } catch { /* ignore */ }
   wakeLock = null;
 }
@@ -257,7 +268,10 @@ const saveSettings = () => saveJSON(STORAGE_KEY, settings);
 function renderTotal() {
   const { prepare, work, rest, rounds } = settings;
   $('#total').textContent = fmt(prepare + rounds * work + (rounds - 1) * rest);
+  highlightWoPreset();
 }
+const settingRenderers = [];
+const renderAllSettings = () => settingRenderers.forEach((r) => r());
 
 /** Press-and-hold repeats (and speeds up) the action. */
 function holdRepeat(btn, action) {
@@ -324,8 +338,109 @@ $$('#setup .setting').forEach((row) => {
     holdRepeat(stepper.querySelector('.minus'), () => change(-1));
     holdRepeat(stepper.querySelector('.plus'), () => change(1));
   });
+  settingRenderers.push(render);
   render();
 });
+
+/* =========================================================
+   Workout presets + saved workouts
+   ========================================================= */
+const WO_KEYS = ['prepare', 'work', 'rest', 'rounds'];
+const WO_PRESETS = [
+  { name: 'Tabata', icon: '🔥', prepare: 10, work: 20, rest: 10, rounds: 8 },
+  { name: 'HIIT 40/20', icon: '⚡', prepare: 10, work: 40, rest: 20, rounds: 10 },
+  { name: 'Beginner', icon: '🌱', prepare: 10, work: 30, rest: 30, rounds: 8 },
+  { name: 'Boxing', icon: '🥊', prepare: 10, work: 180, rest: 60, rounds: 3 },
+  { name: 'EMOM 10', icon: '⏱️', prepare: 10, work: 60, rest: 0, rounds: 10 },
+  { name: 'Sprints', icon: '🏃', prepare: 10, work: 30, rest: 90, rounds: 6 },
+  { name: 'Core 45/15', icon: '💪', prepare: 10, work: 45, rest: 15, rounds: 8 },
+];
+const SAVED_KEY = 'workout-timer-saved';
+let savedWorkouts = (() => {
+  try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+})();
+const persistSaved = () => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(savedWorkouts)); } catch { /* ignore */ } };
+
+/** 20 -> "20s", 180 -> "3:00" */
+const fmtShort = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${pad(s % 60)}`);
+const woSummary = (p) => `${fmtShort(p.work)} / ${fmtShort(p.rest)} × ${p.rounds}`;
+const woMatches = (p) => WO_KEYS.every((k) => p[k] === settings[k]);
+
+function applyWorkout(p) {
+  WO_KEYS.forEach((k) => { settings[k] = p[k]; });
+  saveSettings();
+  renderAllSettings();
+}
+
+function highlightWoPreset() {
+  $$('#woPresets .preset[data-idx]').forEach((b) => {
+    const list = b.dataset.saved ? savedWorkouts : WO_PRESETS;
+    const p = list[Number(b.dataset.idx)];
+    b.classList.toggle('on', !!p && woMatches(p));
+  });
+}
+
+function renderWoPresets() {
+  const box = $('#woPresets');
+  box.innerHTML = '';
+  const card = (p, idx, saved) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'preset';
+    b.dataset.idx = idx;
+    if (saved) b.dataset.saved = '1';
+    b.innerHTML =
+      `<span class="p-icon" aria-hidden="true">${saved ? '⭐' : p.icon}</span>` +
+      `<span class="p-name"></span><span class="p-meta">${woSummary(p)}</span>` +
+      (saved ? '<span class="p-del" role="button" aria-label="Delete saved workout">✕</span>' : '');
+    b.querySelector('.p-name').textContent = p.name;   // user-typed names: never as HTML
+    b.addEventListener('click', (e) => {
+      if (e.target.closest('.p-del')) {
+        if (confirm(`Delete "${p.name}"?`)) {
+          savedWorkouts.splice(idx, 1);
+          persistSaved();
+          renderWoPresets();
+          toast('Workout deleted');
+        }
+        return;
+      }
+      applyWorkout(p);
+    });
+    return b;
+  };
+  savedWorkouts.forEach((p, i) => box.appendChild(card(p, i, true)));
+  WO_PRESETS.forEach((p, i) => box.appendChild(card(p, i, false)));
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'preset add';
+  add.innerHTML = '<span class="p-icon" aria-hidden="true">＋</span><span class="p-name">Save current</span>';
+  add.addEventListener('click', openSaveDialog);
+  box.appendChild(add);
+  highlightWoPreset();
+}
+
+const saveDlg = $('#saveDlg');
+function openSaveDialog() {
+  $('#saveSummary').textContent = `Prepare ${fmtShort(settings.prepare)} · ${woSummary(settings)}`;
+  $('#saveName').value = '';
+  saveDlg.showModal();
+  $('#saveName').focus();
+}
+saveDlg.addEventListener('close', () => {
+  const name = $('#saveName').value.trim();
+  if (saveDlg.returnValue !== 'save' || !name) return;
+  savedWorkouts.unshift({ name, prepare: settings.prepare, work: settings.work, rest: settings.rest, rounds: settings.rounds });
+  savedWorkouts = savedWorkouts.slice(0, 20);
+  persistSaved();
+  renderWoPresets();
+  $('#woPresets').scrollLeft = 0;
+  toast(`Saved "${name}"`);
+});
+saveDlg.addEventListener('click', (e) => { if (e.target === saveDlg) saveDlg.close('cancel'); });
+
+renderWoPresets();
 
 /* =========================================================
    Workout timer – engine
@@ -535,7 +650,7 @@ els.skip.addEventListener('click', skipPhase);
 els.stop.addEventListener('click', stopTimer);
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && (timerState === 'running' || stActive())) keepScreenOn();
+  if (document.visibilityState === 'visible' && (timerState === 'running' || stActive() || rtActive())) keepScreenOn();
 });
 
 /* =========================================================
@@ -637,13 +752,28 @@ function fmtSpoken(ms) {
    Stretching counter
    ========================================================= */
 const ST_KEY = 'workout-timer-stretch';
-const stretch = loadJSON(ST_KEY, { count: 15, pace: 'medium', voice: true, rounds: 1, brk: 5 });
+const stretch = loadJSON(ST_KEY, { count: 15, pace: 'medium', voice: true, rounds: 1, brk: 5, prep: 5 });
 stretch.count = clamp(Math.round(Number(stretch.count)) || 15, 1, 30);
 stretch.rounds = clamp(Math.round(Number(stretch.rounds)) || 1, 1, 20);
 stretch.brk = clamp(Math.round(Number(stretch.brk)) || 0, 0, 60);
-// "Get ready" lead-in before counting starts (longer when it also says "Round N").
+stretch.prep = clamp(Math.round(Number(stretch.prep)) || 0, 0, 60);
+// Short lead-in so the voice can say "Round N" before counting (used after a break,
+// or for round 1 when Prepare is 0).
 const stReadyMs = () => (stretch.rounds > 1 ? 2000 : 1500);
 const saveStretch = () => saveJSON(ST_KEY, stretch);
+
+/* Quick-start presets for common kinds of stretching / holds. */
+const ST_PRESETS = [
+  { name: 'Warm-up', icon: '🔥', count: 10, pace: 'medium', rounds: 3, brk: 5, prep: 5 },
+  { name: 'Static stretch', icon: '🧘', count: 30, pace: 'medium', rounds: 2, brk: 5, prep: 5 },
+  { name: 'Deep hold', icon: '🌙', count: 30, pace: 'slow', rounds: 2, brk: 10, prep: 5 },
+  { name: 'Dynamic reps', icon: '⚡', count: 20, pace: 'fast', rounds: 3, brk: 10, prep: 5 },
+  { name: 'Plank / hold', icon: '💪', count: 30, pace: 'medium', rounds: 3, brk: 15, prep: 10 },
+  { name: 'Cool-down', icon: '❄️', count: 20, pace: 'slow', rounds: 2, brk: 5, prep: 5 },
+  { name: 'Breathing', icon: '🌬️', count: 10, pace: 'slow', rounds: 3, brk: 5, prep: 5 },
+];
+const PACE_NAMES = { slow: 'Slow', medium: 'Medium', fast: 'Fast' };
+const PRESET_KEYS = ['count', 'pace', 'rounds', 'brk', 'prep'];
 
 // ms between counts, and how fast the voice speaks at that pace.
 const PACES = {
@@ -654,10 +784,10 @@ const PACES = {
 const pace = () => PACES[stretch.pace] || PACES.medium;
 
 const st = {
-  state: 'idle',   // idle | ready | running | break | paused | done
+  state: 'idle',   // idle | prep | ready | running | break | paused | done
   resumeTo: 'running',
   round: 1,
-  lastBreakSec: null,
+  lastCountdownSec: null,
   roundEl: $('#stRound'),
   n: 0,
   nextAt: 0,
@@ -675,11 +805,35 @@ function stRenderSetup() {
   $('#stVoice').checked = stretch.voice;
   $('#stRounds').textContent = stretch.rounds;
   $('#stBreak').textContent = `${stretch.brk}s`;
-  $('#stBreakRow').hidden = stretch.rounds === 1;
-  const perRound = stReadyMs() + stretch.count * pace().ms;
-  const total = (stretch.rounds * perRound) / 1000 + (stretch.rounds - 1) * stretch.brk;
+  $('#stPrep').textContent = `${stretch.prep}s`;
+  $('#stBreakTile').classList.toggle('off', stretch.rounds === 1);   // no breaks with 1 round
+  const ready = stReadyMs() / 1000;
+  const total = (stretch.prep > 0 ? stretch.prep : ready)
+    + (stretch.rounds * stretch.count * pace().ms) / 1000
+    + (stretch.rounds - 1) * (stretch.brk + ready);
   $('#stTotal').textContent = fmt(total);
+  $$('#stPresets .preset').forEach((b, i) => {
+    const p = ST_PRESETS[i];
+    b.classList.toggle('on', PRESET_KEYS.every((k) => p[k] === stretch[k]));
+  });
 }
+
+ST_PRESETS.forEach((p) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'preset';
+  b.innerHTML =
+    `<span class="p-icon" aria-hidden="true">${p.icon}</span>` +
+    `<span class="p-name">${p.name}</span>` +
+    `<span class="p-meta">${p.count} × ${p.rounds} · ${PACE_NAMES[p.pace]}</span>`;
+  b.setAttribute('aria-label', `${p.name}: count to ${p.count}, ${p.rounds} rounds, ${PACE_NAMES[p.pace]} pace`);
+  b.addEventListener('click', () => {
+    PRESET_KEYS.forEach((k) => { stretch[k] = p[k]; });
+    saveStretch();
+    stRenderSetup();
+  });
+  $('#stPresets').appendChild(b);
+});
 
 const stAdjust = (key, d, lo, hi) => {
   stretch[key] = clamp(stretch[key] + d, lo, hi);
@@ -692,6 +846,8 @@ holdRepeat($('#stRMinus'), () => stAdjust('rounds', -1, 1, 20));
 holdRepeat($('#stRPlus'), () => stAdjust('rounds', 1, 1, 20));
 holdRepeat($('#stBMinus'), () => stAdjust('brk', -1, 0, 60));
 holdRepeat($('#stBPlus'), () => stAdjust('brk', 1, 0, 60));
+holdRepeat($('#stPMinus'), () => stAdjust('prep', -1, 0, 60));
+holdRepeat($('#stPPlus'), () => stAdjust('prep', 1, 0, 60));
 $$('.seg.quick button').forEach((b) => b.addEventListener('click', () => {
   stretch.count = Number(b.dataset.count); saveStretch(); stRenderSetup();
 }));
@@ -725,7 +881,7 @@ function stShowCount(n) {
   else AudioEngine.cue('count', sound.intervalStyle);   // a beep per count when voice is off
 }
 
-const ST_LABELS = { ready: 'Get Ready', running: 'Hold', break: 'Break' };
+const ST_LABELS = { prep: 'Get Ready', ready: 'Get Ready', running: 'Hold', break: 'Break' };
 function stActive() { return st.state in ST_LABELS; }
 
 function stRoundText() {
@@ -733,20 +889,40 @@ function stRoundText() {
   st.roundEl.textContent = `Round ${st.round} / ${stretch.rounds}`;
 }
 
-/** Starts round r: short "get ready" lead-in, then counting. */
+/** Starts round r. Round 1 opens with the Prepare countdown (if set);
+    later rounds get a short "Round N. Ready" lead-in after their break. */
 function stBeginRound(r) {
   st.round = r;
-  st.state = 'ready';
   st.n = 0;
   st.run.classList.remove('done', 'break');
   st.run.classList.add('ready');
   st.phase.textContent = ST_LABELS.ready;
-  st.num.textContent = '–';
   st.of.textContent = `Count to ${stretch.count}`;
   stRoundText();
   stRing(0);
+
+  if (r === 1 && stretch.prep > 0) {
+    st.state = 'prep';
+    st.num.textContent = stretch.prep;
+    st.lastCountdownSec = stretch.prep;
+    if (sound.interval) AudioEngine.cue('prepare', sound.intervalStyle);
+    stSay(stretch.rounds > 1 ? `Get ready. ${stretch.rounds} rounds.` : 'Get ready');
+    st.nextAt = performance.now() + stretch.prep * 1000;
+    return;
+  }
+
+  st.state = 'ready';
+  st.num.textContent = '–';
   stSay(stretch.rounds > 1 ? `Round ${r}. Ready` : 'Ready');
   st.nextAt = performance.now() + stReadyMs();
+}
+
+/** Prepare countdown finished: start counting right away. */
+function stStartCounting() {
+  st.state = 'running';
+  st.run.classList.remove('ready');
+  st.phase.textContent = ST_LABELS.running;
+  st.nextAt = performance.now();
 }
 
 /** After the last count of a round: break, next round, or finish. */
@@ -759,7 +935,7 @@ function stEndRound() {
   st.phase.textContent = ST_LABELS.break;
   st.num.textContent = stretch.brk;
   st.of.textContent = `Next: round ${st.round + 1} of ${stretch.rounds}`;
-  st.lastBreakSec = stretch.brk;
+  st.lastCountdownSec = stretch.brk;
   stRing(0);
   if (sound.interval) AudioEngine.cue('rest', sound.intervalStyle);
   stSay(`Rest. Round ${st.round + 1} is next.`);
@@ -770,16 +946,18 @@ function stLoop() {
   if (!(st.state in ST_LABELS)) return;
   const now = performance.now();
 
-  if (st.state === 'break') {
+  // Prepare and Break are both plain countdowns shown in the ring.
+  if (st.state === 'prep' || st.state === 'break') {
+    const isPrep = st.state === 'prep';
     const left = st.nextAt - now;
-    if (left <= 0) return stBeginRound(st.round + 1);
+    if (left <= 0) return isPrep ? stStartCounting() : stBeginRound(st.round + 1);
     const s = Math.ceil(left / 1000);
-    if (s !== st.lastBreakSec) {
-      st.lastBreakSec = s;
+    if (s !== st.lastCountdownSec) {
+      st.lastCountdownSec = s;
       st.num.textContent = s;
       if (s <= 3 && sound.interval) AudioEngine.cue('count', sound.intervalStyle);
     }
-    stRing(1 - left / (stretch.brk * 1000));
+    stRing(1 - left / ((isPrep ? stretch.prep : stretch.brk) * 1000));
     return;
   }
 
@@ -860,3 +1038,161 @@ function stStop() {
 $('#stStart').addEventListener('click', stStart);
 st.pause.addEventListener('click', stTogglePause);
 $('#stStop').addEventListener('click', stStop);
+
+/* =========================================================
+   Rest timer (between sets)
+   ========================================================= */
+const RT_KEY = 'workout-timer-rest';
+const restCfg = loadJSON(RT_KEY, { sets: 0, last: 90, custom: 75 });
+restCfg.custom = clamp(Math.round(Number(restCfg.custom)) || 75, 5, 3599);
+restCfg.sets = clamp(Math.round(Number(restCfg.sets)) || 0, 0, 999);
+const saveRest = () => saveJSON(RT_KEY, restCfg);
+const RT_TIMES = [30, 45, 60, 90, 120, 180];
+
+const rt = {
+  state: 'idle',   // idle | running | done
+  end: 0, dur: 0, ticker: null, lastSec: null, autoBack: null,
+  setup: $('#rtSetup'), run: $('#rtRun'), time: $('#rtTime'), bar: $('#rtBar'),
+  phase: $('#rtPhase'), info: $('#rtInfo'), skip: $('#rtSkip'),
+};
+function rtActive() { return rt.state === 'running'; }
+
+/** 90 -> "90 seconds", 120 -> "2 minutes", 75 -> "1 minute 15 seconds" */
+const spokenSecs = (s) => fmtSpoken(s * 1000);
+
+function rtRenderSetup() {
+  $('#rtCustom').textContent = fmtShort(restCfg.custom).replace(/s$/, ' s');
+  $('#rtSets').textContent = restCfg.sets;
+  $$('.rt-btn').forEach((b) => b.classList.toggle('last', Number(b.dataset.sec) === restCfg.last));
+}
+
+RT_TIMES.forEach((sec) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'rt-btn';
+  b.dataset.sec = sec;
+  b.innerHTML = sec < 60
+    ? `<b>${sec}</b><small>seconds</small>`
+    : `<b>${fmtShort(sec)}</b><small>${sec === 60 ? 'minute' : 'minutes'}</small>`;
+  b.setAttribute('aria-label', `Rest ${spokenSecs(sec)}`);
+  b.addEventListener('click', () => rtStart(sec));
+  $('#rtGrid').appendChild(b);
+});
+
+const rtAdjust = (key, d, lo, hi) => { restCfg[key] = clamp(restCfg[key] + d, lo, hi); saveRest(); rtRenderSetup(); };
+holdRepeat($('#rtCMinus'), () => rtAdjust('custom', -1, 5, 3599));
+holdRepeat($('#rtCPlus'), () => rtAdjust('custom', 1, 5, 3599));
+holdRepeat($('#rtSetMinus'), () => rtAdjust('sets', -1, 0, 999));
+holdRepeat($('#rtSetPlus'), () => rtAdjust('sets', 1, 0, 999));
+$('#rtCustomGo').addEventListener('click', () => rtStart(restCfg.custom));
+$('#rtSetReset').addEventListener('click', () => { restCfg.sets = 0; saveRest(); rtRenderSetup(); toast('Sets reset'); });
+rtRenderSetup();
+
+function rtRender(left) {
+  rt.time.textContent = fmt(left / 1000);
+  rt.bar.style.strokeDashoffset = String(RING * (1 - clamp(left / rt.dur, 0, 1)));
+}
+
+function rtTick() {
+  if (rt.state !== 'running') return;
+  const left = rt.end - performance.now();
+  if (left <= 0) return rtFinish();
+  const s = Math.ceil(left / 1000);
+  if (s !== rt.lastSec) {
+    rt.lastSec = s;
+    rt.run.classList.toggle('warn', s <= 10);
+    if (s === 10 && rt.dur > 15000) Voice.say('10 seconds');
+    if (s <= 3) intervalCue('count');
+  }
+  rtRender(left);
+}
+
+function rtStart(sec) {
+  AudioEngine.unlock();
+  clearTimeout(rt.autoBack);
+  clearInterval(rt.ticker);
+  restCfg.last = sec;
+  restCfg.sets = Math.min(999, restCfg.sets + 1);   // starting a rest = a set was just finished
+  saveRest();
+  rtRenderSetup();
+
+  rt.state = 'running';
+  rt.dur = sec * 1000;
+  rt.end = performance.now() + rt.dur;
+  rt.lastSec = sec;
+  rt.setup.hidden = true;
+  rt.run.hidden = false;
+  rt.run.classList.remove('done', 'warn');
+  rt.phase.textContent = 'Rest';
+  rt.info.textContent = `Set ${restCfg.sets} done`;
+  rt.skip.textContent = 'Skip rest';
+  intervalCue('rest');
+  Voice.say(`Rest. ${spokenSecs(sec)}.`);
+  rtRender(rt.dur);
+  rt.ticker = setInterval(rtTick, 100);
+  keepScreenOn();
+  syncMusic();
+}
+
+/** +15 s / −15 s while resting. */
+function rtShift(deltaSec) {
+  if (rt.state !== 'running') return;
+  const now = performance.now();
+  rt.end = Math.max(now + 1000, rt.end + deltaSec * 1000);
+  rt.dur = Math.max(rt.dur + deltaSec * 1000, rt.end - now);
+  rt.lastSec = null;
+  rtTick();
+}
+
+function rtFinish() {
+  rt.state = 'done';
+  clearInterval(rt.ticker);
+  rt.run.classList.remove('warn');
+  rt.run.classList.add('done');
+  rt.phase.textContent = 'Go!';
+  rt.info.textContent = `Time for set ${restCfg.sets + 1} 💪`;
+  rtRender(0);
+  rt.skip.textContent = 'Done';
+  intervalCue('work');
+  vibrate([300, 100, 300, 100, 600]);
+  Voice.say(`Rest over. Set ${restCfg.sets + 1}. Let's go!`);
+  releaseScreen();
+  syncMusic();
+  rt.autoBack = setTimeout(rtBack, 8000);   // return to the time grid by itself
+}
+
+function rtBack() {
+  clearTimeout(rt.autoBack);
+  clearInterval(rt.ticker);
+  const wasRunning = rt.state === 'running';
+  rt.state = 'idle';
+  rt.run.hidden = true;
+  rt.setup.hidden = false;
+  if (wasRunning) Voice.quiet();
+  releaseScreen();
+  syncMusic();
+}
+
+$('#rtMinus').addEventListener('click', () => rtShift(-15));
+$('#rtPlus').addEventListener('click', () => rtShift(15));
+rt.skip.addEventListener('click', rtBack);
+
+/* =========================================================
+   Offline support (service worker)
+   ========================================================= */
+// Skipped on localhost during development (so edits show up right away);
+// add ?sw to the URL to test it locally.
+if ('serviceWorker' in navigator &&
+    (location.hostname !== 'localhost' || new URLSearchParams(location.search).has('sw'))) {
+  window.addEventListener('load', () => {
+    const firstInstall = !navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => {
+          if (w.state === 'activated' && firstInstall) toast('Ready to work offline ✓');
+        });
+      });
+    }).catch(() => { /* offline mode unavailable; app still works online */ });
+  });
+}

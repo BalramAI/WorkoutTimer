@@ -11,22 +11,28 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <nav class="tabs" role="tablist">
-    <button role="tab" class="tab active" data-view="timer" aria-selected="true">Workout</button>
-    <button role="tab" class="tab" data-view="stopwatch" aria-selected="false">Stopwatch</button>
-    <button role="tab" class="tab" data-view="stretch" aria-selected="false">Stretch</button>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="28" height="28">
+      <span id="viewTitle">Workout</span>
+    </div>
     <button id="soundBtn" class="icon-btn" aria-label="Sound settings" title="Sounds">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor"/>
         <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
       </svg>
     </button>
-  </nav>
+  </header>
 
   <main>
     <!-- ============ WORKOUT TIMER ============ -->
     <section id="timer" class="view active">
       <div id="setup">
+        <div class="presets-wrap">
+          <span class="presets-title">Quick start</span>
+          <div class="presets" id="woPresets" role="group" aria-label="Workout presets"></div>
+        </div>
+
         <div class="setting time-row" data-key="prepare" data-label="Prepare" data-min="0" data-max="5999" style="--c: var(--prepare)"></div>
         <div class="setting time-row" data-key="work" data-label="Work" data-min="1" data-max="5999" style="--c: var(--work)"></div>
         <div class="setting time-row" data-key="rest" data-label="Rest" data-min="0" data-max="5999" style="--c: var(--rest)"></div>
@@ -62,6 +68,53 @@
       </div>
     </section>
 
+    <!-- ============ REST TIMER ============ -->
+    <section id="rest" class="view">
+      <div id="rtSetup" class="rt-setup">
+        <p class="rt-hint">Finished a set? Tap your rest time.</p>
+        <div class="rt-grid" id="rtGrid"></div>
+
+        <div class="setting" style="--c: var(--rest)">
+          <span class="label">Custom</span>
+          <div class="stepper">
+            <button class="minus" id="rtCMinus" aria-label="Custom rest one second less">−</button>
+            <output id="rtCustom">1:15</output>
+            <button class="plus" id="rtCPlus" aria-label="Custom rest one second more">+</button>
+          </div>
+          <button class="go-btn" id="rtCustomGo" aria-label="Start custom rest">Go</button>
+        </div>
+
+        <div class="setting rt-sets" style="--c: var(--done)">
+          <span class="label">Sets done<small>counts up each time you start a rest</small></span>
+          <div class="stepper">
+            <button class="minus" id="rtSetMinus" aria-label="One set less">−</button>
+            <output id="rtSets">0</output>
+            <button class="plus" id="rtSetPlus" aria-label="One set more">+</button>
+          </div>
+        </div>
+        <button class="wide-btn" id="rtSetReset">↺ Reset sets</button>
+      </div>
+
+      <div id="rtRun" hidden>
+        <div class="phase" id="rtPhase">Rest</div>
+        <div class="ring">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+            <circle class="bar" id="rtBar" cx="50" cy="50" r="45" fill="none" stroke-width="6"/>
+          </svg>
+          <div class="time" id="rtTime">00:00</div>
+        </div>
+        <div class="round" id="rtInfo">Set 1 done</div>
+        <div class="controls">
+          <button id="rtMinus">−15s</button>
+          <button id="rtPlus">+15s</button>
+        </div>
+        <div class="controls">
+          <button id="rtSkip" class="primary">Skip rest</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ STOPWATCH ============ -->
     <section id="stopwatch" class="view">
       <div class="sw-time" id="swTime">00:00.00</div>
@@ -75,6 +128,11 @@
     <!-- ============ STRETCHING ============ -->
     <section id="stretch" class="view">
       <div id="stSetup" class="st-setup">
+        <div class="presets-wrap">
+          <span class="presets-title">Quick start</span>
+          <div class="presets" id="stPresets" role="group" aria-label="Stretch presets"></div>
+        </div>
+
         <div class="setting" style="--c: var(--rest)">
           <span class="label">Count to</span>
           <div class="stepper">
@@ -91,20 +149,30 @@
           <button type="button" data-count="30">30</button>
         </div>
 
-        <div class="setting" style="--c: var(--done)">
-          <span class="label">Rounds</span>
-          <div class="stepper">
-            <button class="minus" id="stRMinus" aria-label="One less round">−</button>
-            <output id="stRounds">1</output>
-            <button class="plus" id="stRPlus" aria-label="One more round">+</button>
+        <div class="tiles">
+          <div class="tile" style="--c: var(--prepare)">
+            <span class="t-label">Prepare</span>
+            <output id="stPrep">5s</output>
+            <div class="t-btns">
+              <button class="minus" id="stPMinus" aria-label="One second less prepare time">−</button>
+              <button class="plus" id="stPPlus" aria-label="One second more prepare time">+</button>
+            </div>
           </div>
-        </div>
-        <div class="setting" id="stBreakRow" style="--c: var(--accent)">
-          <span class="label">Break<small>between rounds</small></span>
-          <div class="stepper">
-            <button class="minus" id="stBMinus" aria-label="One second less break">−</button>
+          <div class="tile" style="--c: var(--done)">
+            <span class="t-label">Rounds</span>
+            <output id="stRounds">1</output>
+            <div class="t-btns">
+              <button class="minus" id="stRMinus" aria-label="One less round">−</button>
+              <button class="plus" id="stRPlus" aria-label="One more round">+</button>
+            </div>
+          </div>
+          <div class="tile" id="stBreakTile" style="--c: var(--accent)">
+            <span class="t-label">Break</span>
             <output id="stBreak">5s</output>
-            <button class="plus" id="stBPlus" aria-label="One second more break">+</button>
+            <div class="t-btns">
+              <button class="minus" id="stBMinus" aria-label="One second less break">−</button>
+              <button class="plus" id="stBPlus" aria-label="One second more break">+</button>
+            </div>
           </div>
         </div>
 
@@ -147,6 +215,39 @@
     </section>
   </main>
 
+  <!-- ============ BOTTOM TABS ============ -->
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" class="tab active" data-view="timer" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+      <span>Workout</span>
+    </button>
+    <button role="tab" class="tab" data-view="rest" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12M6 21h12M7 3v3a5 5 0 0 0 10 0V3M7 21v-3a5 5 0 0 1 10 0v3"/></svg>
+      <span>Rest</span>
+    </button>
+    <button role="tab" class="tab" data-view="stopwatch" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4M12 2v3"/></svg>
+      <span>Stopwatch</span>
+    </button>
+    <button role="tab" class="tab" data-view="stretch" aria-selected="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M4 9.5l8 1.5 8-1.5M12 11v5l-4 5.5M12 16l4 5.5"/></svg>
+      <span>Stretch</span>
+    </button>
+  </nav>
+
+  <!-- ============ SAVE WORKOUT ============ -->
+  <dialog id="saveDlg" class="small-dlg" aria-labelledby="saveTitle">
+    <form method="dialog">
+      <h2 id="saveTitle">Save workout</h2>
+      <p class="dlg-sub" id="saveSummary"></p>
+      <input id="saveName" maxlength="24" placeholder="e.g. Leg day" autocomplete="off" required>
+      <div class="dlg-btns">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- ============ SOUND SETTINGS ============ -->
   <dialog id="sounds" aria-labelledby="soundsTitle">
     <form method="dialog" class="sheet">
@@ -157,7 +258,7 @@
 
       <section class="group" id="grpMusic">
         <label class="toggle">
-          <span><b>Background music</b><small>Plays while the workout, stopwatch or stretch is running</small></span>
+          <span><b>Background music</b><small>Plays while any timer is running</small></span>
           <input type="checkbox" id="optMusic" role="switch">
         </label>
         <div class="sub">
@@ -217,6 +318,8 @@
       </section>
     </form>
   </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="audio.js"></script>
   <script src="app.js"></script>
